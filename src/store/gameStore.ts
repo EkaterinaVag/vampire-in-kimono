@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-import type { LocationId, GameStore } from './types'
+import type { GameStore } from './types'
 
 const getInitialState = (): Omit<GameStore,
   'setLocation' | 'setProgress' |
@@ -10,7 +10,7 @@ const getInitialState = (): Omit<GameStore,
   'addSleepiness' | 'resetSleepiness' | 'obtainArtifact' |
   'hasArtifact' | 'reset' | 'restoreChokopai'
 > => ({
-  currentLocation: 'prologue' as LocationId,
+  currentLocation: 'prologue',
   progress: {
     kitchen_choice: null,
     kitchen_icecreamTaken: false,
@@ -19,7 +19,7 @@ const getInitialState = (): Omit<GameStore,
     return_from_final: false
   },
   items: [],
-  chokopai: { max: 3 as 3 | 4, current: 3 },
+  chokopai: { max: 3, current: 3 },
   effects: { sleepiness: 0 },
   artifacts: [],
 })
