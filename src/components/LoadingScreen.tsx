@@ -7,78 +7,68 @@ interface LoadingScreenProps {
     minLoadingTime?: number // минимальное время показа лоадера
 }
 
-export function LoadingScreen({ children, images, minLoadingTime = 1000 }: LoadingScreenProps) {
+export function LoadingScreen({
+    children,
+    images,
+    minLoadingTime = 1000,
+}: LoadingScreenProps) {
     const [isLoading, setIsLoading] = useState(true)
     const [progress, setProgress] = useState(0)
     const [showChildren, setShowChildren] = useState(false)
 
-    const startTimeRef = useRef<number>(0)
-    const isMountedRef = useRef(true)
+    const startTimeRef = useRef(0)
+    const cancelledRef = useRef(false)
 
     useEffect(() => {
+        cancelledRef.current = false
         startTimeRef.current = Date.now()
-        isMountedRef.current = true
 
-        let loadedCount = 0
-        const totalImages = images.length
+        let timerId: number | undefined
 
-        // Если нет изображений - показываем контент
-        if (totalImages === 0) {
-            setTimeout(() => {
-                if (isMountedRef.current) {
-                    setIsLoading(false)
-                    setShowChildren(true)
-                }
-            }, 0)
-            return
+        const finish = (delay: number) => {
+            timerId = window.setTimeout(() => {
+                if (cancelledRef.current) return
+                setIsLoading(false)
+                setShowChildren(true)
+            }, delay)
         }
 
-        // Загружаем все изображения
-        const loadImage = (src: string): Promise<void> => {
-            return new Promise((resolve) => {
+        if (images.length === 0) {
+            finish(minLoadingTime)
+            return () => {
+                cancelledRef.current = true
+                if (timerId) clearTimeout(timerId)
+            }
+        }
+
+        const total = images.length
+        let loaded = 0
+
+        const loadImage = (src: string) =>
+            new Promise<void>((resolve) => {
                 const img = new Image()
-                img.onload = () => {
-                    if (isMountedRef.current) {
-                        loadedCount++
-                        setProgress((loadedCount / totalImages) * 100)
+                const done = () => {
+                    loaded++
+                    if (!cancelledRef.current) {
+                        setProgress((loaded / total) * 100)
                     }
                     resolve()
                 }
-                img.onerror = () => {
-                    if (isMountedRef.current) {
-                        loadedCount++
-                        setProgress((loadedCount / totalImages) * 100)
-                    }
-                    resolve()
-                }
+                img.onload = done
+                img.onerror = done
                 img.src = src
             })
-        }
 
-        // Загружаем все изображения параллельно
         Promise.all(images.map(loadImage)).then(() => {
-            if (!isMountedRef.current) return
-
-            // Ждем минимальное время, чтобы лоадер не моргал
+            if (cancelledRef.current) return
             const elapsed = Date.now() - startTimeRef.current
             const remaining = Math.max(0, minLoadingTime - elapsed)
-
-            // Используем setTimeout для отложенного обновления состояния
-            const timer = setTimeout(() => {
-                if (isMountedRef.current) {
-                    setIsLoading(false)
-                    setShowChildren(true)
-                }
-            }, remaining)
-
-            return () => {
-                clearTimeout(timer)
-            }
+            finish(remaining)
         })
 
-        // Cleanup функция
         return () => {
-            isMountedRef.current = false
+            cancelledRef.current = true
+            if (timerId) clearTimeout(timerId)
         }
     }, [images, minLoadingTime])
 
