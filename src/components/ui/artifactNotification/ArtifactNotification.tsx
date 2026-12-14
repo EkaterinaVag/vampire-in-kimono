@@ -1,14 +1,12 @@
 import { useEffect, useState, useRef } from 'react'
-// import { useSound } from '@/hooks/useSound'
 import './ArtifactNotification.css'
-
-// import win from '@/assets/sounds/win.ogg'
 
 interface ArtifactNotificationProps {
   artifactName: string
   artifactIcon: string
   onComplete?: () => void
   duration?: number
+  exitDuration?: number
 }
 
 export function ArtifactNotification({
@@ -16,35 +14,36 @@ export function ArtifactNotification({
   artifactIcon,
   onComplete,
   duration = 4000,
+  exitDuration = 500,
 }: ArtifactNotificationProps) {
   const [isVisible, setIsVisible] = useState(false)
 
-  // const { play: playWin } = useSound(win)
-
-  const showTimeoutRef = useRef<number | null>(null)
-  const hideTimeoutRef = useRef<number | null>(null)
-  const completeTimeoutRef = useRef<number | null>(null)
+  const onCompleteRef = useRef(onComplete)
+  useEffect(() => {
+    onCompleteRef.current = onComplete
+  }, [onComplete])
 
   useEffect(() => {
-    showTimeoutRef.current = setTimeout(() => {
-      // playWin({ volume: 0.6, loop: false })
-      setIsVisible(true)
-    }, 50)
+    let completeTimer: number | undefined
 
-    hideTimeoutRef.current = setTimeout(() => {
+    const rafId = requestAnimationFrame(() => {
+      setIsVisible(true)
+    })
+
+    const hideTimer = window.setTimeout(() => {
       setIsVisible(false)
 
-      completeTimeoutRef.current = setTimeout(() => {
-        if (onComplete) onComplete()
-      }, 500)
+      completeTimer = window.setTimeout(() => {
+        onCompleteRef.current?.()
+      }, exitDuration)
     }, duration)
 
     return () => {
-      if (showTimeoutRef.current) clearTimeout(showTimeoutRef.current)
-      if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current)
-      if (completeTimeoutRef.current) clearTimeout(completeTimeoutRef.current)
+      if (rafId) cancelAnimationFrame(rafId)
+      if (hideTimer) clearTimeout(hideTimer)
+      if (completeTimer) clearTimeout(completeTimer)
     }
-  }, [duration, onComplete])
+  }, [duration, exitDuration])
 
   return (
     <div className={`artifact-overlay ${isVisible ? 'visible' : ''}`}>

@@ -35,7 +35,12 @@ export function GameLayout({
       )}
 
       {onNext && (
-        <button className={`continue-btn ${showNextBtn ? 'visible' : 'hidden'}`} onClick={onNext}>
+        <button
+          className={`continue-btn ${showNextBtn ? 'visible' : 'hidden'}`}
+          disabled={!showNextBtn}
+          aria-hidden={!showNextBtn}
+          onClick={onNext}
+        >
           {nextBtnText}
         </button>
       )}

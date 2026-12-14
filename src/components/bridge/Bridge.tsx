@@ -23,7 +23,6 @@ function BridgeContent() {
     obtainArtifact,
     spendChokopai,
     restoreChokopai,
-    chokopai,
   } = useGameStore()
 
   const [playerY, setPlayerY] = useState(0)
@@ -120,9 +119,10 @@ function BridgeContent() {
   const checkAndSpendChokopai = (currentHealth: number) => {
     const healthLost = healthThresholdRef.current - currentHealth
     const chokopaiToSpend = Math.floor(healthLost / 25)
+    const currentChokopai = useGameStore.getState().chokopai.current
 
-    if (chokopaiToSpend > 0 && chokopai.current > 0) {
-      const actualSpend = Math.min(chokopaiToSpend, chokopai.current)
+    if (chokopaiToSpend > 0 && currentChokopai > 0) {
+      const actualSpend = Math.min(chokopaiToSpend, currentChokopai)
 
       for (let i = 0; i < actualSpend; i++) {
         spendChokopai()
@@ -281,7 +281,7 @@ function BridgeContent() {
             setShowCracks(true)
             setShakeAmount(5)
 
-            if (chokopai.current > 0) {
+            if (useGameStore.getState().chokopai.current > 0) {
               spendChokopai()
             } else {
               clearAllTimeouts()

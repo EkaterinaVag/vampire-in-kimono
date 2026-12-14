@@ -69,22 +69,23 @@ const usePlayerMovement = ({
     if (!isEnabled) return
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isTransitioningRef.current) return
-
       // Shift для замедления
       if (e.key === 'Shift') {
         setIsShiftHeld(true)
         return
       }
 
+      if (isTransitioningRef.current || e.ctrlKey || e.metaKey || e.altKey) return
+      const currentSpeed = e.shiftKey ? shiftSpeed : speed
+
       // Движение вправо
-      if (e.key === 'ArrowRight' || e.key === 'd') {
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') {
         e.preventDefault()
+        setIsShiftHeld(e.shiftKey)
         setIsMoving(true)
         setIsMovingLeft(false)
 
         setPlayerX((prev) => {
-          const currentSpeed = isShiftHeld ? shiftSpeed : speed
           const newX = Math.min(prev + currentSpeed, maxX)
 
           // Переход на следующую сцену
@@ -97,13 +98,13 @@ const usePlayerMovement = ({
       }
 
       // Движение влево
-      if (e.key === 'ArrowLeft' || e.key === 'a') {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
         e.preventDefault()
+        setIsShiftHeld(e.shiftKey)
         setIsMoving(true)
         setIsMovingLeft(true)
 
         setPlayerX((prev) => {
-          const currentSpeed = isShiftHeld ? shiftSpeed : speed
           const newX = Math.max(prev - currentSpeed, minX)
 
           // Переход на предыдущую сцену
@@ -121,7 +122,7 @@ const usePlayerMovement = ({
         setIsShiftHeld(false)
         return
       }
-      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'ArrowLeft' || e.key === 'a') {
+      if (['ArrowRight', 'KeyD', 'ArrowLeft', 'KeyA'].includes(e.code)) {
         setIsMoving(false)
       }
     }
@@ -133,13 +134,13 @@ const usePlayerMovement = ({
       window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('keyup', handleKeyUp)
     }
-  }, [isShiftHeld, isEnabled, currentScene, scenes, minX, maxX, speed, shiftSpeed, changeScene])
+  }, [isEnabled, currentScene, scenes, minX, maxX, speed, shiftSpeed, changeScene])
 
   const resetMovement = useCallback(() => {
     setIsMoving(false)
     setIsMovingLeft(false)
-    // setCurrentScene(0)
-  }, [initialX])
+    setIsShiftHeld(false)
+  }, [])
 
   return {
     playerX,

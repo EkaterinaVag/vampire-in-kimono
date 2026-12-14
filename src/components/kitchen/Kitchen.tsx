@@ -5,6 +5,7 @@ import { ArtifactNotification } from '../ui/artifactNotification/ArtifactNotific
 import { SleepinessVignette } from '../ui/sleepinessVignette/SleepinessVignette'
 import { LoadingScreen } from '../LoadingScreen'
 import { useSound } from '@/hooks/useSound'
+import { useTimeouts } from '@/hooks/useTimeouts'
 import './Kitchen.css'
 
 import bg from '@/assets/backgrounds/kitchen/kitchen-2.png'
@@ -34,6 +35,9 @@ function KitchenContent() {
   const rafTaken = useGameStore(state => state.progress.kitchen_rafTaken)
   const selectedChoice = useGameStore(state => state.progress.kitchen_choice)
   const returnFromFinal = useGameStore((state) => state.progress.return_from_final)
+  const hasIcecream = useGameStore(state => state.items.includes('icecream'))
+  const canTakeIcecream = !icecreamTaken || (returnFromFinal && !hasIcecream)
+  const { scheduleTimeout } = useTimeouts()
 
   const [dialogText, setDialogText] = useState('')
   const [isShowNextBtn, setIsShowNextBtn] = useState(false)
@@ -59,14 +63,14 @@ function KitchenContent() {
       obtainArtifact('heart_in_dill')
       addChokopai()
       addSleepiness(-10)
-      setTimeout(() => {
+      scheduleTimeout(() => {
         setDialogText('Мя. Ты выбрал правильно. Не потому, что я сказал. А потому, что ты сам этого хотел.')
       }, 3000)
     } else {
       setDialogText('Ты серьёзно? Она готовила окрошку для тебя. С любовью. А ты - к крови? Знаешь, что я думаю о вампирах, которые сначала пьют кровь, а потом приходят обниматься? У них изо рта пахнет… прошлым. Ешь окрошку. Ну пожалуйста. Я редко прошу.')
       restoreChokopai()
       addSleepiness(50)
-      setTimeout(() => {
+      scheduleTimeout(() => {
         setDialogText('Ладно… Твоя привычка. Но в следующий раз выбирай окрошку.')
       }, 10000)
     }
@@ -75,13 +79,13 @@ function KitchenContent() {
   const handleFridgeClick = () => {
     setIsFridgeOpen(true)
 
-    if (!icecreamTaken) {
+    if (canTakeIcecream) {
       setDialogText('Тут пусто. Кроме инея и… чего это?')
     }
   }
 
   const handleTakeIcecream = () => {
-    if (icecreamTaken) return
+    if (!canTakeIcecream || isIcecreamFading) return
 
     playUseItem({ volume: 0.7 })
     setIsIcecreamFading(true)
@@ -90,14 +94,16 @@ function KitchenContent() {
       ? 'Мороженое взято! Возвращайся на поляну.'
       : 'Слушай, вампир. Я не могу всего объяснить. Но эта коробка… она важная. Очень. Спрячь её в кимоно. Не ешь. Не потеряй. Пригодится. Позже. Обещаю.'
 
-    setTimeout(() => {
+    scheduleTimeout(() => {
       addItem('icecream')
       setProgress('kitchen_icecreamTaken', true)
       setDialogText(dialog)
 
       if (returnFromFinal) {
-        setProgress('return_from_final', false)
-        setTimeout(() => setLocation('moon_field'), 2000)
+        scheduleTimeout(() => {
+          setProgress('return_from_final', false)
+          setLocation('moon_field')
+        }, 2000)
       }
     }, 1500)
   }
@@ -112,10 +118,19 @@ function KitchenContent() {
   }
 
   const handleContinue = () => {
+    if (returnFromFinal) {
+      if (!hasIcecream) {
+        setDialogText('Сначала забери мороженое из холодильника.')
+        return
+      }
+      setProgress('return_from_final', false)
+      setLocation('moon_field')
+      return
+    }
     if (effects.sleepiness >= 50) {
       setDialogText('Ты слишком сонный! Выпей кофе прежде чем идти на мост!')
       setIsShowNextBtn(false)
-      setTimeout(() => setIsShowNextBtn(true), 2000)
+      scheduleTimeout(() => setIsShowNextBtn(true), 2000)
       return
     }
     setLocation('bridge')
@@ -127,14 +142,15 @@ function KitchenContent() {
 
   const handleCatClick = () => {
     setDialogText('Ладно. Выбор сделан. Дальше мост. Там нельзя бежать. Там нельзя кричать. Там можно только идти. Медленно. Как к ней. Когда боишься, но всё равно идёшь. Идём, вампир.')
-    setTimeout(() => setIsShowNextBtn(true), 2000)
+    scheduleTimeout(() => setIsShowNextBtn(true), 2000)
   }
 
   return (
     <GameLayout
       dialogText={dialogText || initialDialog}
-      showNextBtn={isShowNextBtn}
+      showNextBtn={isShowNextBtn || (returnFromFinal && hasIcecream)}
       onNext={handleContinue}
+      nextBtnText={returnFromFinal ? '[ НА ЛУННОЕ ПОЛЕ ➜ ]' : undefined}
     >
       <SleepinessVignette>
 
@@ -197,7 +213,7 @@ function KitchenContent() {
               onClick={handleTakeIcecream}
               style={{ cursor: isIcecreamFading ? 'default' : 'pointer' }}
             >
-              {!icecreamTaken && (
+              {canTakeIcecream && (
                 <><img src={icecream} alt="Мороженое" />
                   <span className="item-label">Взять мороженое</span>
                 </>

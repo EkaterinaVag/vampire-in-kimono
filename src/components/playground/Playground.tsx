@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useEffectEvent, useRef } from 'react'
 import { useGameStore } from '@store/gameStore'
 import { GameLayout } from '@components/GameLayout'
 import { ArtifactNotification } from '../ui/artifactNotification/ArtifactNotification'
@@ -7,6 +7,7 @@ import usePlayerMovement from '@/hooks/usePlayerMovement'
 import getPlayerSprite from '@/utils/playerSprites'
 import RoundFailOverlay from '../ui/roundFailOverlay/RoundFailOverlay'
 import { useSound } from '@/hooks/useSound'
+import { useTimeouts } from '@/hooks/useTimeouts'
 import './Playground.css'
 
 import bg from '@/assets/backgrounds/playground/playground-1.png'
@@ -22,8 +23,23 @@ import toy from '@/assets/items/artifacts/toy.png'
 import childSound from '@/assets/sounds/child.ogg'
 import pillSound from '@/assets/sounds/pill.ogg'
 
+type RoundState = 'playing' | 'losing' | 'lost' | 'won'
+type FallingChild = { x: number; y: number }
+const ROUND_SECONDS = 60
+const hourAt = (secondsLeft: number) => (ROUND_SECONDS - secondsLeft) % 24
+
+const catPhrases = [
+  'Этот мир слишком шумный. Я предпочитаю пакеты. Они шуршат. И в них можно спрятаться от детей. Дети - это страшно. Особенно когда они бегают и орут.',
+  'Падающие дети - это всегда смешно',
+]
+
 function PlaygroundContent() {
   const { setLocation, obtainArtifact, chokopai, spendChokopai, restoreChokopai } = useGameStore()
+  const { scheduleTimeout, clearTimeouts } = useTimeouts()
+  const [roundState, setRoundState] = useState<RoundState>(chokopai.current === 0 ? 'lost' : 'playing')
+  const isRoundActive = roundState === 'playing'
+  // Закрываем раунд синхронно, пока React ещё не снял обработчики клавиш и таймеры.
+  const roundEndedRef = useRef(!isRoundActive)
 
   const {
     playerX,
@@ -31,208 +47,159 @@ function PlaygroundContent() {
     isMovingLeft,
     currentScene,
     resetMovement
-  } = usePlayerMovement()
+  } = usePlayerMovement({ isEnabled: isRoundActive })
 
   const [dialogText, setDialogText] = useState('')
-  const [isShowHextBtn, setIsShowHextBtn] = useState(false)
+  const [showNextBtn, setShowNextBtn] = useState(false)
   const [showArtifact, setShowArtifact] = useState(false)
 
-  const [isRoundActive, setIsRoundActive] = useState(true)
-  const [showRoundEnd, setShowRoundEnd] = useState(false)
+  const [gameTime, setGameTime] = useState(ROUND_SECONDS)
 
-  const [gameTime, setGameTime] = useState(60)
-  const [isTimeStopped, setIsTimeStopped] = useState(false)
-
-  const [tablet, setTablet] = useState<{ x: number; y: number; active: boolean } | null>(null)
-  const [tabletCaught, setTabletCaught] = useState(false)
-  const tabletSpawnedRef = useRef(false)
-
-  const [children, setChildren] = useState<{ x: number; y: number; active: boolean }[]>([])
-  const childSpawnRef = useRef<number | null>(null)
-  const fallIntervalRef = useRef<number | null>(null)
+  const [tablet, setTablet] = useState<{ x: number; y: number } | null>(null)
+  const tabletActive = isRoundActive && tablet !== null
+  const [children, setChildren] = useState<FallingChild[]>([])
   const collisionCooldownRef = useRef<number | null>(null)
+  const playerSpriteRef = useRef<HTMLImageElement>(null)
+  const tabletSpriteRef = useRef<HTMLImageElement>(null)
 
   const { play: playChildSound } = useSound(childSound)
   const { play: playPillSound } = useSound(pillSound)
 
-  const catPhrases = [
-    'Этот мир слишком шумный. Я предпочитаю пакеты. Они шуршат. И в них можно спрятаться от детей. Дети - это страшно. Особенно когда они бегают и орут.',
-    'Падающие дети - это всегда смешно',
-  ]
   const catPhraseIndexRef = useRef(0)
 
-  const playerXRef = useRef(playerX)
   useEffect(() => {
-    playerXRef.current = playerX
-  }, [playerX])
-
-  useEffect(() => {
-    if (currentScene === 1 && isRoundActive && !tabletCaught && !showRoundEnd) {
+    if (!isRoundActive) return
+    if (currentScene === 1) {
       const currentPhrase = catPhrases[catPhraseIndexRef.current % catPhrases.length]
       setDialogText(currentPhrase)
       catPhraseIndexRef.current += 1
     } else {
       setDialogText('')
     }
-  }, [currentScene, isRoundActive, tabletCaught, showRoundEnd])
+  }, [currentScene, isRoundActive])
 
-  const showResetRoundOverlay = (message: string) => {
-    setIsRoundActive(false)
-    setShowRoundEnd(true)
-    setDialogText(message)
+  const finishRound = (result: Exclude<RoundState, 'playing'>) => {
+    if (roundEndedRef.current) return false
+    roundEndedRef.current = true
+    clearTimeouts()
+    resetMovement()
+    setRoundState(result)
+    if (result === 'losing') scheduleTimeout(() => setRoundState('lost'), 500)
+    return true
   }
 
   const handleResetRound = () => {
-    if (childSpawnRef.current) {
-      clearInterval(childSpawnRef.current)
-      childSpawnRef.current = null
-    }
-    if (fallIntervalRef.current) {
-      clearInterval(fallIntervalRef.current)
-      fallIntervalRef.current = null
-    }
-    if (collisionCooldownRef.current) {
-      clearTimeout(collisionCooldownRef.current)
-      collisionCooldownRef.current = null
-    }
-
-    setIsRoundActive(true)
-    setShowRoundEnd(false)
-    setGameTime(60)
-    setIsTimeStopped(false)
-    setTabletCaught(false)
+    clearTimeouts()
+    collisionCooldownRef.current = null
+    roundEndedRef.current = false
+    setRoundState('playing')
+    setGameTime(ROUND_SECONDS)
     setTablet(null)
     setChildren([])
     setDialogText('')
     restoreChokopai()
     resetMovement()
-    tabletSpawnedRef.current = false
   }
 
   const handleChildCollision = () => {
-    if (!isRoundActive || tabletCaught) return
+    if (roundEndedRef.current) return
     if (collisionCooldownRef.current) return
 
-    collisionCooldownRef.current = setTimeout(() => {
+    collisionCooldownRef.current = scheduleTimeout(() => {
       collisionCooldownRef.current = null
     }, 1000)
 
-    if (chokopai.current > 0) {
+    if (useGameStore.getState().chokopai.current > 0) {
       playChildSound({ volume: 0.3 })
       spendChokopai()
-      setDialogText(`Ой! Ты потерял чокопай. Осталось: ${chokopai.current}`)
+      const remainingChokopai = useGameStore.getState().chokopai.current
+      setDialogText(`Ой! Ты потерял чокопай. Осталось: ${remainingChokopai}`)
 
-      if (chokopai.current === 0) {
-        setTimeout(() => showResetRoundOverlay('Чокопаи закончились! Раунд перезапущен!'), 500)
+      if (remainingChokopai === 0) {
+        finishRound('losing')
       }
     } else {
-      showResetRoundOverlay('Чокопаи закончились! Раунд перезапущен!')
+      finishRound('lost')
     }
   }
 
-  useEffect(() => {
-    if (isTimeStopped || !isRoundActive) return
+  const expireRound = useEffectEvent(() => {
+    if (finishRound('lost')) setDialogText('Время вышло!')
+  })
 
+  useEffect(() => {
+    if (!isRoundActive) return
+    let remaining = ROUND_SECONDS
     const timer = setInterval(() => {
-      setGameTime((prev) => {
-        if (prev <= 1) {
-          showResetRoundOverlay('Время вышло! Раунд перезапущен!')
-          clearInterval(timer)
-          return 0
-        }
-        return prev - 1
-      })
+      if (roundEndedRef.current) return
+      remaining -= 1
+      setGameTime(remaining)
+      if (remaining === 0) expireRound()
+      if (hourAt(remaining) === 17) {
+        setTablet({ x: 20 + Math.random() * 60, y: -10 })
+        setDialogText('Таблетка! Нажми E, чтобы поймать!')
+      }
     }, 1000)
 
     return () => clearInterval(timer)
-  }, [isTimeStopped, isRoundActive])
+  }, [isRoundActive])
 
-  const catchTablet = () => {
-    if (tabletCaught) return
+  const catchTablet = useEffectEvent(() => {
+    if (useGameStore.getState().chokopai.current === 0 || !finishRound('won')) return
 
     playPillSound()
-    setTabletCaught(true)
     setTablet(null)
     setGameTime(0)
-    setIsTimeStopped(true)
     setChildren([])
-
-    if (childSpawnRef.current) {
-      clearInterval(childSpawnRef.current)
-      childSpawnRef.current = null
-    }
 
     setDialogText('Ты поймал таблетку! Дети исчезли.')
 
-    setTimeout(() => {
+    scheduleTimeout(() => {
       setShowArtifact(true)
       obtainArtifact('rattle')
       setDialogText('Мя. Ребёнок уронил игрушку. Я подобрал. Держи. Потряси, если страшно. Мне помогает. Но вообще я ничего не боюсь. Кроме пылесоса.')
 
-      setTimeout(() => {
+      scheduleTimeout(() => {
         setShowArtifact(false)
         setDialogText('Дальше кухня. Там тебя ждёт важный выбор. Окрошка или кровь. Или… кое-что ещё. Я бы сказал что, но это испортит сюрприз. А я люблю сюрпризы. Особенно если они шуршат.')
-        setIsShowHextBtn(true)
+        setShowNextBtn(true)
       }, 8000)
     }, 800)
-  }
+  })
 
-  const currentHour = useMemo(() => {
-    const elapsedSeconds = 180 - gameTime
-    return elapsedSeconds % 24
-  }, [gameTime])
+  const currentHour = hourAt(gameTime)
 
   useEffect(() => {
-    if (!isRoundActive || tabletCaught || showRoundEnd) return
-    if (tablet && tablet.active) return
-
-    if (currentHour === 17 && !tablet && !tabletSpawnedRef.current) {
-      setTablet({
-        x: 20 + Math.random() * 60,
-        y: -10,
-        active: true,
-      })
-      setDialogText('Таблетка! Нажми E, чтобы поймать!')
-    }
-
-    if (currentHour !== 17 || tabletCaught) {
-      tabletSpawnedRef.current = false
-    }
-
-    if (tablet && !tablet.active) {
-      tabletSpawnedRef.current = false
-      setTimeout(() => setTablet(null), 500)
-    }
-  }, [currentHour, tabletCaught, tablet, isRoundActive, showRoundEnd])
-
-  useEffect(() => {
-    if (!tablet || !tablet.active || tabletCaught || !isRoundActive || showRoundEnd) return
-
-    const tabletFallInterval = setInterval(() => {
-      setTablet((prev) => {
-        if (!prev || !prev.active) return prev
-
-        const newY = prev.y + 1.2
-
-        if (newY > 110) {
-          setDialogText('Таблетка упала... Ты не успел.')
-          setTimeout(() => setDialogText(''), 1500)
-          return { ...prev, active: false }
-        }
-
-        return { ...prev, y: newY }
-      })
+    if (!tablet || !isRoundActive) return
+    const timer = window.setTimeout(() => {
+      if (roundEndedRef.current) return
+      const y = tablet.y + 1.2
+      if (y > 110) {
+        setTablet(null)
+        setDialogText('Таблетка упала... Ты не успел.')
+        scheduleTimeout(() => setDialogText(''), 1500)
+      } else {
+        setTablet({ ...tablet, y })
+      }
     }, 50)
 
-    return () => clearInterval(tabletFallInterval)
-  }, [tablet, tabletCaught, isRoundActive, showRoundEnd])
+    return () => window.clearTimeout(timer)
+  }, [tablet, isRoundActive, scheduleTimeout])
 
   useEffect(() => {
+    if (!tabletActive) return
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.key === 'e' || e.key === 'E') && tablet && tablet.active && !tabletCaught && isRoundActive) {
-        const playerPos = playerX / 100 * window.innerWidth
-        const tabletPos = tablet.x / 100 * window.innerWidth
-        if (Math.abs(playerPos - tabletPos) < 60) {
+      if (e.code === 'KeyE' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const playerBounds = playerSpriteRef.current?.getBoundingClientRect()
+        const tabletBounds = tabletSpriteRef.current?.getBoundingClientRect()
+        if (!playerBounds || !tabletBounds) return
+
+        if (
+          playerBounds.left < tabletBounds.right &&
+          playerBounds.right > tabletBounds.left &&
+          playerBounds.top < tabletBounds.bottom &&
+          playerBounds.bottom > tabletBounds.top
+        ) {
           catchTablet()
         }
       }
@@ -240,78 +207,41 @@ function PlaygroundContent() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [tablet, tabletCaught, isRoundActive, playerX])
+  }, [tabletActive])
+
+  const advanceChildren = useEffectEvent((falling: FallingChild[]) => {
+    const next: FallingChild[] = []
+    for (const child of falling) {
+      const y = child.y + 1.5
+      const distance = Math.abs(playerX - child.x) / 100 * window.innerWidth
+      if (y > 40 && y < 55 && distance < 50) {
+        handleChildCollision()
+      } else if (y <= 110) {
+        next.push({ x: child.x, y })
+      }
+    }
+    return next
+  })
 
   useEffect(() => {
-    if (!isRoundActive || tabletCaught || showRoundEnd) return
-
-    if (childSpawnRef.current) {
-      clearInterval(childSpawnRef.current)
-      childSpawnRef.current = null
-    }
-
-    childSpawnRef.current = window.setInterval(() => {
-      const newChild = {
-        x: 5 + Math.random() * 90,
-        y: -10,
-        active: true,
-      }
-      setChildren((prev) => [...prev, newChild])
+    if (!isRoundActive) return
+    let falling: FallingChild[] = []
+    const spawnTimer = window.setInterval(() => {
+      if (roundEndedRef.current) return
+      falling = [...falling, { x: 5 + Math.random() * 90, y: -10 }]
+      setChildren(falling)
     }, 1200)
-
-    return () => {
-      if (childSpawnRef.current) {
-        clearInterval(childSpawnRef.current)
-        childSpawnRef.current = null
-      }
-    }
-  }, [tabletCaught, isRoundActive, showRoundEnd])
-
-  useEffect(() => {
-    if (!isRoundActive || showRoundEnd) return
-
-    if (fallIntervalRef.current) {
-      clearInterval(fallIntervalRef.current)
-      fallIntervalRef.current = null
-    }
-
-    fallIntervalRef.current = window.setInterval(() => {
-      const currentPlayerX = playerXRef.current
-
-      setChildren((prev) => {
-        const updated = prev.map((child) => {
-          if (!child.active) return child
-
-          const newY = child.y + 1.5
-
-          // Проверка столкновения с игроком
-          if (newY > 40 && newY < 55 && !tabletCaught && isRoundActive && !showRoundEnd) {
-            const playerPos = currentPlayerX / 100 * window.innerWidth
-            const childPos = child.x / 100 * window.innerWidth
-
-            if (Math.abs(playerPos - childPos) < 50) {
-              handleChildCollision()
-              return { ...child, active: false }
-            }
-          }
-
-          if (newY > 110) {
-            return { ...child, active: false }
-          }
-          return { ...child, y: newY }
-        })
-
-        return updated.filter((child) => child.active)
-      })
+    const fallTimer = window.setInterval(() => {
+      if (roundEndedRef.current) return
+      falling = advanceChildren(falling)
+      setChildren(falling)
     }, 50)
 
     return () => {
-      if (fallIntervalRef.current) {
-        clearInterval(fallIntervalRef.current)
-        fallIntervalRef.current = null
-      }
+      clearInterval(spawnTimer)
+      clearInterval(fallTimer)
     }
-  }, [isRoundActive, showRoundEnd])
+  }, [isRoundActive])
 
   const handleContinue = () => {
     setLocation('kitchen')
@@ -326,7 +256,7 @@ function PlaygroundContent() {
   return (
     <GameLayout
       dialogText={dialogText || ''}
-      showNextBtn={isShowHextBtn}
+      showNextBtn={showNextBtn}
       onNext={handleContinue}
     >
       <img
@@ -340,6 +270,7 @@ function PlaygroundContent() {
         style={{ left: `${playerX}%` }}
       >
         <img
+          ref={playerSpriteRef}
           src={getPlayerSprite(isMoving, isMovingLeft)}
           alt="Вампир в кимоно"
           style={{ transform: !isMovingLeft ? 'scaleX(-1)' : 'scaleX(1)' }}
@@ -368,12 +299,12 @@ function PlaygroundContent() {
         </div>
       ))}
 
-      {tablet && tablet.active && !tabletCaught && (
+      {tabletActive && (
         <div
           className="tablet"
           style={{ left: `${tablet.x}%`, top: `${tablet.y}%` }}
         >
-          <img src={pill} alt="Таблетка" />
+          <img ref={tabletSpriteRef} src={pill} alt="Таблетка" />
           <span className="tablet-hint">[E]</span>
         </div>
       )}
@@ -390,7 +321,7 @@ function PlaygroundContent() {
         ← → или A D - движение
       </div>
 
-      {showRoundEnd && (
+      {roundState === 'lost' && (
         <RoundFailOverlay
           title={chokopai?.current === 0 ? 'Раунд проигран!' : 'Время вышло!'}
           onAction={handleResetRound}

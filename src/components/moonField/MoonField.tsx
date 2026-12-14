@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useRef } from 'react'
 import { useGameStore } from '@store/gameStore'
 import { LoadingScreen } from '../LoadingScreen'
 import { GameLayout } from '../GameLayout'
 import { useSound } from '@/hooks/useSound'
+import { useTimeouts } from '@/hooks/useTimeouts'
 import './MoonField.css'
 
 import bg from '@/assets/backgrounds/moon-field/moon.jpg'
@@ -11,37 +12,16 @@ import catOne from '@/assets/sprites/cat/black-cat-3.png'
 import catTwo from '@/assets/sprites/cat/black-cat.png'
 import catHappy from '@/assets/sprites/cat/black-cat-2.png'
 import mrrr from '@/assets/sounds/mfrrr.ogg'
-import type { ArtifactId } from '@/store/types'
+import { calculateTrust } from '@store/artifactTrust'
 
 type Action = 'hand' | 'icecream' | 'turn_away' | null
 
 function MoonFieldContent() {
-  const { setProgress, setLocation, hasArtifact, removeItem } = useGameStore()
-  const hasIcecream = useGameStore(state => state.progress.kitchen_icecreamTaken)
-
-  const [dialogText, setDialogText] = useState('')
-  const [isComplete, setIsComplete] = useState(false)
-  const [isShowNextBtn, setIsShowNextBtn] = useState(false)
-
-  // Состояние доверия
-  const [catState, setCatState] = useState<'behind_bush' | 'outside'>('behind_bush')
-
-  // Логика последовательности
-  const [currentStep, setCurrentStep] = useState<number>(0)
-  const [errorCount, setErrorCount] = useState(0)
-  const [isBlocked, setIsBlocked] = useState(false)
-
-  const [showFinalModal, setShowFinalModal] = useState(false)
-  const [showFinalTest, setShowFinalTest] = useState(false)
-  const [testMessage, setTestMessage] = useState('')
-  const [testStep, setTestStep] = useState<'intro' | 'complete'>('intro')
-  const [punctuationInputs, setPunctuationInputs] = useState<string[]>([])
-
-  const [showRestartBtn, setShowRestartBtn] = useState(false)
-
-  const timerRef = useRef<number | null>(null)
-
-  const { play: playMeow, stop: stopMeow } = useSound(mrrr)
+  const { setProgress, setLocation, artifacts, feedCat } = useGameStore()
+  const hasIcecream = useGameStore(state => state.items.includes('icecream'))
+  const savedStep = useGameStore(state => state.progress.moon_field_step)
+  const icecreamGiven = useGameStore(state => state.progress.moon_field_icecreamGiven)
+  const { scheduleTimeout, cancelTimeout } = useTimeouts()
 
   const TRUST = { HIGH: 100, MEDIUM: 70 } as const
   const sentence = 'Шила в мешке да любви в сердце не утаишь.'
@@ -52,30 +32,6 @@ function MoonFieldContent() {
     `Она не отдавала тебе своё сердце - она позволила тебе его согреть.`,
     `Ты стал вампиром не потому, что пьёшь кровь, а потому что теперь у тебя есть ради кого не бояться вечности.»`,
   ]
-
-  const calculateTrust = () => {
-    const artifactIds: ArtifactId[] = ['wisdom_purr', 'rattle', 'heart_in_dill', 'silent_step', 'fur_clump']
-
-    const artifactValues: Record<ArtifactId, number> = {
-      wisdom_purr: 20,
-      rattle: 20,
-      heart_in_dill: 25,
-      silent_step: 20,
-      fur_clump: 15
-    }
-
-    let trustValue = artifactIds.reduce(
-      (sum, id) => sum + (hasArtifact(id) ? artifactValues[id] : 0),
-      0
-    )
-
-    const hasAll = artifactIds.every(id => hasArtifact(id))
-    if (hasAll) {
-      trustValue += 10
-    }
-
-    return Math.min(100, trustValue)
-  }
 
   const getCatMessage = (trustValue: number) => {
     if (trustValue === TRUST.HIGH) {
@@ -92,50 +48,63 @@ function MoonFieldContent() {
     return ['hand', 'icecream', 'turn_away']
   }
 
-  const trustValue = calculateTrust()
+  const trustValue = calculateTrust(artifacts)
   const trustLevel = trustValue === TRUST.HIGH ? 'high'
     : trustValue >= TRUST.MEDIUM ? 'medium' : 'low'
   const requiredSteps = getRequiredSteps(trustValue)
+  const currentStep = icecreamGiven
+    ? Math.max(savedStep, requiredSteps.indexOf('icecream') + 1)
+    : savedStep
+  const isComplete = currentStep >= requiredSteps.length
+  const completeDialog = 'Ну вот и всё. Бессмертие получено. Но есть один незавершённый квест. Он очень сложный. С ним не справлялись даже драконы. Готов?'
 
-  useEffect(() => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current)
-    }
+  const [dialogText, setDialogText] = useState(() => {
+    if (isComplete) return completeDialog
+    if (icecreamGiven) return 'Кошка уже съела мороженое. Теперь отвернись и дай ей подойти самой.'
+    if (currentStep > 0) return 'Кошка уже привыкла к тебе. Теперь угости её мороженым.'
+    return getCatMessage(trustValue)
+  })
+  const [isShowNextBtn, setIsShowNextBtn] = useState(isComplete)
+  const [catState, setCatState] = useState<'behind_bush' | 'outside'>(
+    currentStep > 0 || trustLevel === 'high' ? 'outside' : 'behind_bush'
+  )
+  const [errorCount, setErrorCount] = useState(0)
+  const [isBlocked, setIsBlocked] = useState(false)
+  const [showFinalModal, setShowFinalModal] = useState(false)
+  const [showFinalTest, setShowFinalTest] = useState(false)
+  const [testMessage, setTestMessage] = useState('')
+  const [testStep, setTestStep] = useState<'intro' | 'complete'>('intro')
+  const [punctuationInputs, setPunctuationInputs] = useState<string[]>([])
+  const [showRestartBtn, setShowRestartBtn] = useState(false)
+  const timerRef = useRef<number | null>(null)
 
-    timerRef.current = setTimeout(() => {
-      setDialogText(getCatMessage(trustValue))
-      if (trustLevel === 'high') {
-        setCatState('outside')
-      }
-    }, 0)
-  }, [])
+  const { play: playMeow, stop: stopMeow } = useSound(mrrr)
 
   const completeSequence = () => {
     playMeow()
-    setIsComplete(true)
     setCatState('outside')
-    setDialogText('Ну вот и всё. Бессмертие получено. Но есть один незавершённый квест. Он очень сложный. С ним не справлялись даже драконы. Готов?')
+    setDialogText(completeDialog)
 
     if (timerRef.current) {
-      clearTimeout(timerRef.current)
+      cancelTimeout(timerRef.current)
     }
 
-    timerRef.current = setTimeout(() => setIsShowNextBtn(true), 2000)
+    timerRef.current = scheduleTimeout(() => setIsShowNextBtn(true), 2000)
   }
 
   const handleAction = (action: Action) => {
     if (isBlocked || isComplete) return
 
     // Проверка мороженого
-    if (!hasIcecream) {
+    if (!hasIcecream && !icecreamGiven) {
       setDialogText('Ты забыл мороженое! Вернись на кухню и возьми его.')
       setIsBlocked(true)
 
       if (timerRef.current) {
-        clearTimeout(timerRef.current)
+        cancelTimeout(timerRef.current)
       }
 
-      timerRef.current = setTimeout(() => {
+      timerRef.current = scheduleTimeout(() => {
         setProgress('return_from_final', true)
         setLocation('kitchen')
       }, 3000)
@@ -147,7 +116,11 @@ function MoonFieldContent() {
     if (action && action === expectedAction) {
       // Правильное действие
       const newStep = currentStep + 1
-      setCurrentStep(newStep)
+      if (action === 'icecream') {
+        if (!feedCat()) return
+      } else {
+        setProgress('moon_field_step', newStep)
+      }
 
       // Обновление состояния и диалога
       const actionUpdates = {
@@ -155,10 +128,7 @@ function MoonFieldContent() {
           if (trustLevel !== 'high') setCatState('outside')
           return 'Кошка осторожно нюхает твои пальцы... Она начинает привыкать. Теперь она доверяет тебе больше!'
         },
-        icecream: () => {
-          removeItem('icecream')
-          return 'Кошка с удовольствием ест мороженое! Она мурлычет!'
-        },
+        icecream: () => 'Кошка с удовольствием ест мороженое! Она мурлычет!',
         turn_away: () => 'Кошка выходит из куста и трётся о твою ногу!'
       }
 
@@ -186,22 +156,14 @@ function MoonFieldContent() {
       )
 
       if (timerRef.current) {
-        clearTimeout(timerRef.current)
+        cancelTimeout(timerRef.current)
       }
 
-      timerRef.current = setTimeout(() => {
+      timerRef.current = scheduleTimeout(() => {
         setIsBlocked(false)
       }, 2000)
     }
   }
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current)
-      }
-    }
-  }, [])
 
   const startFinalTest = () => {
     stopMeow()
@@ -224,13 +186,13 @@ function MoonFieldContent() {
     setTestMessage('Запятые не важны! Ты уже покорил меня своей красотой.')
 
     if (timerRef.current) {
-      clearTimeout(timerRef.current)
+      cancelTimeout(timerRef.current)
     }
 
-    timerRef.current = setTimeout(() => {
+    timerRef.current = scheduleTimeout(() => {
       setTestMessage('Последний артефакт кроется там где отдыхает кошка - найди его!')
 
-      setTimeout(() => {
+      scheduleTimeout(() => {
         setShowRestartBtn(true)
       }, 2000)
     }, 3000)

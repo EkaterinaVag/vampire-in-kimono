@@ -33,6 +33,8 @@ export interface GameStore {
     kitchen_rafTaken: boolean
     kitchen_rafUsed: boolean,
     return_from_final: boolean
+    moon_field_step: number
+    moon_field_icecreamGiven: boolean
   }
 
   setProgress: <K extends keyof GameStore['progress']>(
@@ -44,6 +46,7 @@ export interface GameStore {
   addItem: (item: ItemId) => void
   removeItem: (item: ItemId) => void
   hasItem: (item: ItemId) => boolean
+  feedCat: () => boolean
 
   chokopai: ChokopaiState
   spendChokopai: () => void

@@ -5,7 +5,7 @@ import type { GameStore } from './types'
 
 const getInitialState = (): Omit<GameStore,
   'setLocation' | 'setProgress' |
-  'addItem' | 'removeItem' | 'hasItem' | 'spendChokopai' |
+  'addItem' | 'removeItem' | 'hasItem' | 'feedCat' | 'spendChokopai' |
   'addChokopai' | 'expandChokopaiSlots' | 'consumeRaf' |
   'addSleepiness' | 'resetSleepiness' | 'obtainArtifact' |
   'hasArtifact' | 'reset' | 'restoreChokopai'
@@ -16,7 +16,9 @@ const getInitialState = (): Omit<GameStore,
     kitchen_icecreamTaken: false,
     kitchen_rafTaken: false,
     kitchen_rafUsed: false,
-    return_from_final: false
+    return_from_final: false,
+    moon_field_step: 0,
+    moon_field_icecreamGiven: false,
   },
   items: [],
   chokopai: { max: 3, current: 3 },
@@ -52,66 +54,75 @@ export const useGameStore = create<GameStore>()(
       hasItem: (item) => {
         return get().items.includes(item)
       },
+      feedCat: () => {
+        const state = get()
+        if (state.progress.moon_field_icecreamGiven || !state.items.includes('icecream')) {
+          return false
+        }
+        set({
+          items: state.items.filter(item => item !== 'icecream'),
+          progress: {
+            ...state.progress,
+            moon_field_step: state.progress.moon_field_step + 1,
+            moon_field_icecreamGiven: true,
+          },
+        })
+        return true
+      },
 
       spendChokopai: () => {
         set((state) => {
-          if (state.chokopai.current > 0) {
-            state.chokopai.current--
+          if (state.chokopai.current <= 0) return state
+          return {
+            chokopai: { ...state.chokopai, current: state.chokopai.current - 1 },
           }
-          return state
         })
       },
       addChokopai: () => {
         set((state) => {
-          if (state.chokopai.current < state.chokopai.max) {
-            state.chokopai.current++
+          if (state.chokopai.current >= state.chokopai.max) return state
+          return {
+            chokopai: { ...state.chokopai, current: state.chokopai.current + 1 },
           }
-          return state
         })
       },
       expandChokopaiSlots: () => {
         set((state) => {
-          if (state.chokopai.max === 3) {
-            state.chokopai.max = 4
-            state.chokopai.current = 4
-          }
-          return state
+          if (state.chokopai.max === 4) return state
+          return { chokopai: { max: 4, current: 4 } }
         })
       },
       restoreChokopai: () => {
         set((state) => {
-          if (state.chokopai.max === 3) {
-            state.chokopai.current = 3
+          if (state.chokopai.current === state.chokopai.max) return state
+          return {
+            chokopai: { ...state.chokopai, current: state.chokopai.max },
           }
-
-          if (state.chokopai.max === 4) {
-            state.chokopai.current = 4
-          }
-          return state
         })
       },
 
 
       addSleepiness: (value: number) => {
         set((state) => {
-          const newValue = Math.min(100, Math.max(0, state.effects.sleepiness + value))
-          state.effects.sleepiness = newValue
-          return state
+          const newValue = state.progress.kitchen_rafUsed
+            ? 0
+            : Math.min(100, Math.max(0, state.effects.sleepiness + value))
+          if (newValue === state.effects.sleepiness) return state
+          return { effects: { ...state.effects, sleepiness: newValue } }
         })
       },
       resetSleepiness: () => {
         set((state) => {
-          state.effects.sleepiness = 0
-          return state
+          if (state.effects.sleepiness === 0) return state
+          return { effects: { ...state.effects, sleepiness: 0 } }
         })
       },
       consumeRaf: () => {
-        set((state) => {
-          state.items = state.items.filter(item => item !== 'raf')
-          state.progress.kitchen_rafUsed = true
-          state.effects.sleepiness = 0
-          return state
-        })
+        set((state) => ({
+          items: state.items.filter(item => item !== 'raf'),
+          progress: { ...state.progress, kitchen_rafUsed: true },
+          effects: { ...state.effects, sleepiness: 0 },
+        }))
       },
 
       obtainArtifact: (id) => {
@@ -128,6 +139,19 @@ export const useGameStore = create<GameStore>()(
     }),
     {
       name: 'game-storage',
+      merge: (persistedState, currentState) => {
+        const saved = persistedState as Partial<GameStore> | undefined
+        const progress = { ...currentState.progress, ...saved?.progress }
+
+        if (saved?.progress?.moon_field_icecreamGiven === undefined) {
+          progress.moon_field_icecreamGiven = saved?.currentLocation === 'moon_field'
+            && progress.kitchen_icecreamTaken
+            && saved.items !== undefined
+            && !saved.items.includes('icecream')
+        }
+
+        return { ...currentState, ...saved, progress }
+      },
       partialize: (state) => ({
         currentLocation: state.currentLocation,
         progress: state.progress,

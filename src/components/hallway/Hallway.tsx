@@ -13,8 +13,7 @@ import purr from '@/assets/items/artifacts/purr.png'
 import timer from '@/assets/ui/timer-2.png'
 
 function HallwayContent() {
-  const { setLocation, obtainArtifact, addChokopai, expandChokopaiSlots } =
-    useGameStore()
+  const { setLocation, obtainArtifact, addChokopai, expandChokopaiSlots } = useGameStore()
 
   const [timeLeft, setTimeLeft] = useState(5)
   const [isTimerActive, setIsTimerActive] = useState(true)
@@ -75,9 +74,7 @@ function HallwayContent() {
     setTimeout(() => setIsShowHextBtn(true), 300)
   }
 
-  const handleContinue = () => {
-    setLocation('playground')
-  }
+  const handleContinue = () => setLocation('playground')
 
   return (
     <GameLayout
