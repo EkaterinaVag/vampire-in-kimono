@@ -87,15 +87,13 @@ export function SleepinessVignette({
     return 'level-low'
   }, [sleepiness])
 
-  // Показываем виньетку только если сонливость > 10%
-  if (sleepiness < 10 || isRafUsed) {
-    return <>{children}</>
-  }
+  // Сохраняем обёртку, чтобы не перезапускать анимации при появлении виньетки.
+  const showVignette = sleepiness >= 10 && !isRafUsed
 
   return (
     <div className={`sleepiness-vignette-wrapper ${getSleepinessLevelClass}`}>
       {children}
-      <div className="sleepiness-vignette-overlay"></div>
+      {showVignette && <div className="sleepiness-vignette-overlay" />}
     </div>
   )
 }
